@@ -4,6 +4,7 @@ from gps_bridge import map_axis, utc_to_gps_time
 from simulate_vrpn_server import map_local_to_vrpn
 from velocity_filter import VelocityFilter
 from gps_noise import GPSNoiseGenerator
+from vrpn_client import VRPNClient
 
 class TestGPSBridge(unittest.TestCase):
     def test_utc_to_gps_time(self):
@@ -211,6 +212,20 @@ class TestGPSBridge(unittest.TestCase):
         self.assertEqual(gen.pos_horiz_white_std, 0.3)
         self.assertEqual(gen.vel_vert_walk_std, 0.03)
 
+    def test_vrpn_client_tracker_names(self):
+        # Single name stays backwards compatible; list tracks multiple bodies
+        self.assertEqual(VRPNClient(tracker_name="ndpmonoco").tracker_names, {"ndpmonoco"})
+        self.assertEqual(
+            VRPNClient(tracker_name=["ndpmonoco", "uwbanchor"]).tracker_names,
+            {"ndpmonoco", "uwbanchor"}
+        )
+
+    def test_anchor_debug_vect_send(self):
+        from gps_bridge import send_anchor_debug_vect
+        from unittest.mock import MagicMock
+        master = MagicMock()
+        send_anchor_debug_vect(master, "uwbanchor", 123, 1.0, 2.0, -3.0)
+        master.mav.debug_vect_send.assert_called_once_with(b"uwbanchor", 123, 1.0, 2.0, -3.0)
+
 if __name__ == "__main__":
     unittest.main()
-

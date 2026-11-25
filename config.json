@@ -21,6 +21,11 @@
   "mocap": {
     "update_rate_hz": 50
   },
+  "uwb_anchor": {
+    "enabled": true,
+    "tracker_name": "uwbanchor",
+    "update_rate_hz": 5
+  },
   "coordinate_mapping": {
     "east": "-x",
     "north": "-y",

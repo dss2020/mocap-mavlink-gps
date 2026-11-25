@@ -84,26 +84,35 @@ def handle_client(client_sock):
         client_version = client_cookie.split(b"\x00")[0].decode("utf-8", errors="replace")
         logger.info(f"Client connected. Handshook with client version: '{client_version}'")
         
+        config = load_config()
+        mapping = config.get("coordinate_mapping", {})
+        vehicle_name = config.get("vrpn", {}).get("tracker_name", "Rigidbody")
+        anchor_name = config.get("uwb_anchor", {}).get("tracker_name", "uwbanchor")
+
         # 3. Send system registration messages
         # Register Type ID 0 -> "vrpn_Tracker"
         type_payload = create_description_payload("vrpn_Tracker")
         client_sock.sendall(pack_msg(VRPN_CONNECTION_TYPE_DESCRIPTION, 0, type_payload))
         
-        # Register Sender ID 0 -> "Rigidbody"
-        sender_payload = create_description_payload("Rigidbody")
+        # Register Sender ID 0 -> vehicle rigid body, Sender ID 1 -> UWB anchor
+        sender_payload = create_description_payload(vehicle_name)
         client_sock.sendall(pack_msg(VRPN_CONNECTION_SENDER_DESCRIPTION, 0, sender_payload))
+        anchor_payload = create_description_payload(anchor_name)
+        client_sock.sendall(pack_msg(VRPN_CONNECTION_SENDER_DESCRIPTION, 1, anchor_payload))
         
         logger.info("Sent VRPN registration descriptors. Starting tracking stream...")
         
-        # 4. Stream circular movement reports at 20Hz
-        config = load_config()
-        mapping = config.get("coordinate_mapping", {})
+        # 4. Stream circular movement reports at 20Hz (plus a static anchor)
         logger.info(f"Loaded coordinate mapping for simulation: {mapping}")
 
         angle = 0.0
         radius = 10.0       # 10 meters radius
         omega = 0.5       # Angular velocity
         loop_interval = 0.05 # 20 Hz
+
+        # Static UWB anchor at (E=2.0, N=3.0, U=1.0) m
+        anchor_x, anchor_y, anchor_z = map_local_to_vrpn(2.0, 3.0, 1.0, mapping)
+        anchor_tracker_payload = struct.pack(">i4xddddddd", 0, anchor_x, anchor_y, anchor_z, 0.0, 0.0, 0.0, 1.0)
         
         while True:
             t = time.time()
@@ -129,6 +138,8 @@ def handle_client(client_sock):
             
             # Send message with type=0, sender=0 (matches descriptions)
             client_sock.sendall(pack_msg(0, 0, tracker_payload))
+            # Anchor report from sender=1
+            client_sock.sendall(pack_msg(0, 1, anchor_tracker_payload))
             
             # Advance trajectory
             angle += omega * loop_interval

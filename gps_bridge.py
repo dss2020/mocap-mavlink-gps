@@ -86,6 +86,11 @@ def utc_to_gps_time(utc_timestamp):
     time_week_ms = int((gps_sec % SEC_PER_WEEK) * 1000)
     return time_week, time_week_ms
 
+def send_anchor_debug_vect(master, name, time_usec, north, east, down):
+    """Sends the UWB anchor NED position as a DEBUG_VECT message (name max 10 chars)."""
+    name_bytes = name.encode("ascii")[:10]
+    master.mav.debug_vect_send(name_bytes, time_usec, north, east, down)
+
 def main():
     config = load_config()
     
@@ -97,6 +102,7 @@ def main():
     axis_conf = config.get("coordinate_mapping", {})
     filter_conf = config.get("velocity_filter", {})
     noise_conf = config.get("gps_noise", {})
+    anchor_conf = config.get("uwb_anchor", {})
     
     # Message type selection: "ATT_POS_MOCAP", "GPS_INPUT", or "BOTH"
     message_type = mav_conf.get("message_type", "BOTH").upper()
@@ -114,10 +120,17 @@ def main():
     gps_noise_gen = GPSNoiseGenerator.from_dict(noise_conf)
     
     # 2. Setup VRPN Client
+    vehicle_name = vrpn_conf.get("tracker_name", "Rigidbody")
+    anchor_enabled = anchor_conf.get("enabled", False)
+    anchor_name = anchor_conf.get("tracker_name", "uwbanchor")
+    tracker_names = [vehicle_name]
+    if anchor_enabled:
+        tracker_names.append(anchor_name)
+
     client = VRPNClient(
         host=vrpn_conf.get("host", "127.0.0.1"),
         port=vrpn_conf.get("port", 3883),
-        tracker_name=vrpn_conf.get("tracker_name", "Rigidbody")
+        tracker_name=tracker_names
     )
     
     # 3. Setup MAVLink Output Connection
@@ -170,12 +183,17 @@ def main():
     gps_rate = gps_conf.get("update_rate_hz", 10)
     mocap_rate = mocap_conf.get("update_rate_hz", 20)
     
+    anchor_rate = anchor_conf.get("update_rate_hz", 5)
+
     gps_interval = 1.0 / gps_rate if gps_rate > 0 else 0.1
     mocap_interval = 1.0 / mocap_rate if mocap_rate > 0 else 0.05
+    anchor_interval = 1.0 / anchor_rate if anchor_rate > 0 else 0.2
     
     logger.info(f"MAVLink Message Type: {message_type}")
     logger.info(f"GPS Origin: Lat {origin_lat}, Lon {origin_lon}, Alt {origin_alt} m")
     logger.info(f"Target Update Rates -> GPS: {gps_rate} Hz, MOCAP: {mocap_rate} Hz")
+    if anchor_enabled:
+        logger.info(f"UWB anchor '{anchor_name}' -> DEBUG_VECT at {anchor_rate} Hz")
     
     # 5. Tracking Variables for Velocity Derivatives and Transmission Timing
     last_pos_time = None
@@ -184,6 +202,7 @@ def main():
     last_down = 0.0
     last_gps_sent_time = 0.0
     last_mocap_sent_time = 0.0
+    last_anchor_sent_time = 0.0
     
     logger.info("Bridge initialized. Waiting for VRPN updates...")
     
@@ -199,6 +218,17 @@ def main():
             north = map_axis(axis_conf.get("north", "-z"), pos_x, pos_y, pos_z)
             up = map_axis(axis_conf.get("up", "y"), pos_x, pos_y, pos_z)
             down = -up
+
+            # UWB anchor: send NED position as DEBUG_VECT and skip vehicle processing
+            # (must not touch velocity filter / noise / vehicle tracking state)
+            if anchor_enabled and report.get("name") == anchor_name:
+                now = time.time()
+                if now - last_anchor_sent_time >= anchor_interval:
+                    utc_time = current_time if current_time >= 1e9 else now
+                    send_anchor_debug_vect(master, anchor_name, int(utc_time * 1e6), north, east, down)
+                    last_anchor_sent_time = now
+                    logger.debug(f"Sent DEBUG_VECT '{anchor_name}': PosNED=({north:.3f}, {east:.3f}, {down:.3f}) m")
+                continue
             
             # Compute Geodetic coordinates (Flat-Earth WGS84 projection)
             lat_deg = origin_lat + (north / 111111.0)

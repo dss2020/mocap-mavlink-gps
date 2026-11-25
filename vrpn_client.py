@@ -14,7 +14,11 @@ class VRPNClient:
     def __init__(self, host="127.0.0.1", port=3883, tracker_name="Rigidbody"):
         self.host = host
         self.port = port
-        self.tracker_name = tracker_name
+        # Accept a single tracker name or a list/set of names
+        if isinstance(tracker_name, str):
+            self.tracker_names = {tracker_name}
+        else:
+            self.tracker_names = set(tracker_name)
         self._socket = None
         self._connected = False
         
@@ -82,6 +86,7 @@ class VRPNClient:
         Generator that continuously reads, parses VRPN packets, 
         and yields tracker updates as dictionary reports:
         {
+            "name": str,
             "time": float,
             "sensor": int,
             "position": (x, y, z),
@@ -155,7 +160,7 @@ class VRPNClient:
             # Handle Tracker Messages
             elif self.types.get(type_id) in ["vrpn_Tracker", "vrpn_Tracker Pos_Quat"]:
                 sender_name = self.senders.get(sender_id)
-                if sender_name == self.tracker_name:
+                if sender_name in self.tracker_names:
                     if len(payload) >= 64:
                         try:
                             # Tracker position payload layout:
@@ -167,6 +172,7 @@ class VRPNClient:
                             pos_x, pos_y, pos_z, qx, qy, qz, qw = struct.unpack(">ddddddd", payload[8:64])
                             
                             yield {
+                                "name": sender_name,
                                 "time": timestamp,
                                 "sensor": sensor,
                                 "position": (pos_x, pos_y, pos_z),
