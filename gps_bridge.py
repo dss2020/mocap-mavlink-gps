@@ -227,7 +227,7 @@ def main():
                     utc_time = current_time if current_time >= 1e9 else now
                     send_anchor_debug_vect(master, anchor_name, int(utc_time * 1e6), north, east, down)
                     last_anchor_sent_time = now
-                    logger.debug(f"Sent DEBUG_VECT '{anchor_name}': PosNED=({north:.3f}, {east:.3f}, {down:.3f}) m")
+                    logger.info(f"Sent DEBUG_VECT '{anchor_name}': PosNED=({north:.3f}, {east:.3f}, {down:.3f}) m")
                 continue
             
             # Compute Geodetic coordinates (Flat-Earth WGS84 projection)
